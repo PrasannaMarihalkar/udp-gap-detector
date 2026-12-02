@@ -34,7 +34,7 @@ struct ScenarioResult {
 // Sender thread function
 // ─────────────────────────────────────────────────────────────────────────────
 static void sender_thread(int port, int count, int rate_pps, double loss_pct,
-                           std::atomic<bool>& ready,
+                           std::atomic<bool>& rx_ready,
                            std::atomic<bool>& stop,
                            std::atomic<uint64_t>& actually_sent) {
     int fd = make_udp_socket();
@@ -56,7 +56,8 @@ static void sender_thread(int port, int count, int rate_pps, double loss_pct,
     pkt.session_id    = session_id;
     pkt.total_packets = count;
 
-    ready.store(true);  // signal receiver we're about to start
+    while (!rx_ready.load() && !stop.load())
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
 
     int64_t next_ts = now_ns();
     uint64_t sent   = 0;
@@ -96,43 +97,43 @@ static ScenarioResult run_scenario(
         << "  ┌─ " << name << " ─\n" << RST
         << "  " << DIM << "  " << desc << "\n" << RST;
 
-    std::atomic<bool>     ready{false}, stop{false};
+    std::atomic<bool>     rx_ready{false}, stop{false};
     std::atomic<uint64_t> sent_count{0};
 
-    // Start sender thread
-    std::thread snd([&]() {
-        sender_thread(port, count, rate_pps, loss_pct, ready, stop, sent_count);
-    });
-
-    // Wait for sender to be ready
-    while (!ready.load())
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-
-    // Set up receiver socket
+    // Set up receiver socket BEFORE starting sender so no initial packets drop before bind()
     int fd = make_udp_socket();
     set_reuse(fd);
     set_recv_buf(fd, recv_buf_bytes);
     bind_socket(fd, port);
+    int actual_rcvbuf = get_recv_buf(fd);
 
     struct timeval tv;
     tv.tv_sec  = 3;
     tv.tv_usec = 0;
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
 
+    // Start sender thread after receiver socket is bound
+    std::thread snd([&]() {
+        sender_thread(port, count, rate_pps, loss_pct, rx_ready, stop, sent_count);
+    });
+    rx_ready.store(true);
+
     GapDetector detector;
     Packet pkt;
     struct sockaddr_in src{};
     socklen_t slen = sizeof(src);
 
-    int64_t t_start   = 0;
-    int64_t t_last    = 0;
-    bool    first     = true;
-    bool    done      = false;
-    uint64_t received = 0;
+    int64_t t_start        = 0;
+    int64_t t_last         = 0;
+    int64_t drain_deadline = 0;
+    bool    first          = true;
+    bool    draining       = false;
+    uint64_t received      = 0;
 
-    std::cout << "  " << DIM << "  Running..." << RST << std::flush;
+    std::cout << "  " << DIM << "  Running (SO_RCVBUF actual=" << actual_rcvbuf << "B)..." << RST << std::flush;
 
-    while (!done) {
+    while (true) {
+        if (draining && now_ns() >= drain_deadline) break;
         ssize_t n = recvfrom(fd, &pkt, sizeof(pkt), 0,
                              (struct sockaddr*)&src, &slen);
 
@@ -149,29 +150,35 @@ static ScenarioResult run_scenario(
         detector.on_packet(pkt.seq_num, ts);
         received++;
 
-        if (pkt.flags & FLAG_LAST) {
-            // Drain stragglers briefly
+        if ((pkt.flags & FLAG_LAST) && !draining) {
+            // Drain stragglers for up to 50 ms
+            draining       = true;
+            drain_deadline = now_ns() + 50'000'000LL;
             tv.tv_sec  = 0;
             tv.tv_usec = 50'000;
             setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-            done = true;
         }
     }
 
+    stop.store(true);
     close(fd);
     snd.join();
 
-    int64_t duration_ns = (t_last > t_start) ? (t_last - t_start) : 1;
-    uint64_t total_sent = sent_count.load();
-    uint64_t dropped    = total_sent > received ? total_sent - received : 0;
-    double   loss       = total_sent > 0 ? 100.0 * dropped / total_sent : 0.0;
-    double   mpps       = static_cast<double>(received) /
+    int64_t duration_ns   = (t_last > t_start) ? (t_last - t_start) : 1;
+    uint64_t total_sent   = static_cast<uint64_t>(count);
+    uint64_t wire_sent    = sent_count.load();
+    uint64_t dropped      = total_sent > received ? total_sent - received : 0;
+    uint64_t kernel_drops = wire_sent > received ? wire_sent - received : 0;
+    double   loss         = total_sent > 0 ? 100.0 * dropped / total_sent : 0.0;
+    double   mpps         = static_cast<double>(received) /
                           (static_cast<double>(duration_ns) / 1e9) / 1e6;
 
     const char* lc = loss == 0.0 ? GRN : (loss < 1.0 ? YLW : RED);
     std::cout << " " << lc << BOLD
               << "loss=" << std::fixed << std::setprecision(3) << loss << "%"
               << RST << "  received=" << received
+              << "  wire_sent=" << wire_sent
+              << "  kernel_drops=" << kernel_drops
               << "  gaps=" << detector.gaps().size()
               << "  " << std::fixed << std::setprecision(2) << mpps << " Mpps\n";
 
