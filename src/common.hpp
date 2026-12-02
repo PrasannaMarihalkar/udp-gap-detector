@@ -86,6 +86,14 @@ inline void set_recv_buf(int fd, int size) {
         throw std::system_error(errno, std::generic_category(), "SO_RCVBUF");
 }
 
+inline int get_recv_buf(int fd) {
+    int actual = 0;
+    socklen_t len = sizeof(actual);
+    if (getsockopt(fd, SOL_SOCKET, SO_RCVBUF, &actual, &len) < 0)
+        return -1;
+    return actual;
+}
+
 inline void set_send_buf(int fd, int size) {
     if (setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &size, sizeof(size)) < 0)
         throw std::system_error(errno, std::generic_category(), "SO_SNDBUF");

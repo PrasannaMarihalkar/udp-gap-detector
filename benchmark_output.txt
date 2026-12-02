@@ -1,0 +1,44 @@
+[1m[36m
+  ╔══════════════════════════════════════════════════════════╗
+  ║       UDP Gap Detection Lab — Benchmark Suite           ║
+  ╚══════════════════════════════════════════════════════════╝
+[0m
+  [2m100000 packets per scenario
+
+[0m
+[1m  ┌─ 0  Clean delivery ─
+[0m  [2m  No loss injected. 50K pps. Should be perfect.
+[0m  [2m  Running (SO_RCVBUF actual=425984B)...[0m [32m[1mloss=0.000%[0m  received=100000  wire_sent=100000  kernel_drops=0  gaps=0  0.05 Mpps
+
+[1m  ┌─ 1  Unlimited burst ─
+[0m  [2m  Sender floods at max speed. Watch for kernel drops.
+[0m  [2m  Running (SO_RCVBUF actual=425984B)...[0m [31m[1mloss=5.884%[0m  received=94116  wire_sent=100000  kernel_drops=5884  gaps=14  0.35 Mpps
+
+[1m  ┌─ 2  0.1% loss ─
+[0m  [2m  Light loss. See gap detector at work.
+[0m  [2m  Running (SO_RCVBUF actual=425984B)...[0m [33m[1mloss=0.095%[0m  received=99905  wire_sent=99905  kernel_drops=0  gaps=95  0.05 Mpps
+
+[1m  ┌─ 3  1% loss ─
+[0m  [2m  Moderate loss. Multiple gaps, varying sizes.
+[0m  [2m  Running (SO_RCVBUF actual=425984B)...[0m [33m[1mloss=0.964%[0m  received=99036  wire_sent=99036  kernel_drops=0  gaps=948  0.05 Mpps
+
+[1m  ┌─ 4  Tiny recv buffer ─
+[0m  [2m  256KB recv buffer at high rate. Kernel drops packets silently.
+[0m  [2m  Running (SO_RCVBUF actual=425984B)...[0m [33m[1mloss=0.235%[0m  received=99765  wire_sent=100000  kernel_drops=235  gaps=1  0.34 Mpps
+
+
+[1m[36m  ╔══════════════════════════════════════════════════════════════════╗
+  ║                    SCENARIO COMPARISON                         ║
+  ╚══════════════════════════════════════════════════════════════════╝
+[0m[1m  Scenario                    │      Sent│  Received│      Loss│    Gaps│      Mpps
+[0m  ----------------------------------------------------------------------------
+  0  Clean delivery           │    100000│    100000│[32m    0.000%[0m│       0│      0.05
+  1  Unlimited burst          │    100000│     94116│[31m    5.884%[0m│      14│      0.35
+  2  0.1% loss                │    100000│     99905│[33m    0.095%[0m│      95│      0.05
+  3  1% loss                  │    100000│     99036│[33m    0.964%[0m│     948│      0.05
+  4  Tiny recv buffer         │    100000│     99765│[33m    0.235%[0m│       1│      0.34
+
+  [2mKey insight: kernel drops (Scenario 4) look identical to network
+  drops from the receiver's perspective — both show up as gaps.
+  Always set SO_RCVBUF large enough for your expected burst rate.
+[0m

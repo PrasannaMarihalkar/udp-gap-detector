@@ -69,6 +69,7 @@ public:
                 if (seq >= it->start && seq <= it->end) {
                     // Filled part of a gap
                     late_fills_++;
+                    if (total_dropped_ > 0) total_dropped_--;
                     if (it->start == it->end) {
                         it = gaps_.erase(it);  // gap fully filled
                     } else if (seq == it->start) {

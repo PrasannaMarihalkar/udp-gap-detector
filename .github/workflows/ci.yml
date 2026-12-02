@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'portfolio/**']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build all targets (-Werror) and run sanitized unit tests
+        run: |
+          make clean
+          make all
+          make test
+      - name: Smoke test benchmark (10k packets per scenario)
+        run: ./benchmark 10000

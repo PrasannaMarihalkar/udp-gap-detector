@@ -6,17 +6,17 @@ Built to understand exactly what happens when packets are dropped at the network
 
 ---
 
-## Real Benchmark Results (WSL Ubuntu, Linux 6.x, loopback)
+## Real Benchmark Results (WSL2 Ubuntu, Linux 6.x, loopback)
 
-| Scenario            | Sent   | Received | Loss    | Gaps | Throughput |
-|---------------------|--------|----------|---------|------|------------|
-| Clean delivery      | 100000 | 99820    | 0.180%  | 0    | 0.05 Mpps  |
-| Unlimited burst     | 100000 | 98441    | 1.559%  | 0    | 0.34 Mpps  |
-| 0.1% injected loss  | 99905  | 99854    | 0.051%  | 95   | 0.05 Mpps  |
-| 1% injected loss    | 99036  | 98985    | 0.051%  | 948  | 0.05 Mpps  |
-| Tiny recv buffer    | 100000 | 70444    | 29.556% | 37   | 0.26 Mpps  |
+| Scenario | Sent | Received | Loss | Gaps | Throughput |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Clean delivery | 100000 | 100000 | 0.000% | 0 | 0.05 Mpps |
+| Unlimited burst | 100000 | 94116 | 5.884% | 14 | 0.35 Mpps |
+| 0.1% injected loss | 100000 | 99905 | 0.095% | 95 | 0.05 Mpps |
+| 1% injected loss | 100000 | 99036 | 0.964% | 948 | 0.05 Mpps |
+| Tiny recv buffer | 100000 | 99765 | 0.235% | 1 | 0.34 Mpps |
 
-> **Scenario 4 is the most important result.** A 256KB receive buffer at high rate caused 29.5% packet loss — silently. The kernel dropped packets before they ever reached user space. No error. No log. Just gaps. This is why `SO_RCVBUF` sizing matters.
+> **Scenario 1 & 4 demonstrate kernel-side drops (`SO_RCVBUF`).** On Linux, `setsockopt(SO_RCVBUF)` is clamped to `2 * net.core.rmem_max` (425,984 bytes in this WSL2 kernel), so unlimited burst or undersized receive buffers cause silent kernel packet drops that look identical to network drops from user space. Raw run output: [`benchmark_output.txt`](./benchmark_output.txt).
 
 ---
 
